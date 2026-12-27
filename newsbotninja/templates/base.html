@@ -13,7 +13,8 @@
     <div class="container navbar__inner">
       <a href="/" class="navbar__logo">Newsbotninja 🥷</a>
 
-      <div class="navbar__categories">
+      <button class="nav-menu-toggle" id="navMenuToggle" type="button" aria-expanded="false" aria-controls="navCategories" aria-label="Open categories">☰</button>
+      <div class="navbar__categories" id="navCategories">
         {% set categories = [
           ('/', 'Top Headlines', 'top'),
           ('/kenya', 'Kenya', 'kenya'),
@@ -111,6 +112,44 @@
       themeBtn.textContent = isLight ? '☀️' : '🌙';
       localStorage.setItem('theme', isLight ? 'light' : 'dark');
     });
+
+    // Mobile navigation: keep the header compact and collapse menus on scroll.
+    const navbar = document.querySelector('.navbar');
+    const navMenuToggle = document.getElementById('navMenuToggle');
+    const navCategories = document.getElementById('navCategories');
+    let previousScrollY = window.scrollY;
+    let scrollTicking = false;
+
+    navMenuToggle?.addEventListener('click', () => {
+      const isOpen = navbar.classList.toggle('menu-open');
+      navMenuToggle.setAttribute('aria-expanded', String(isOpen));
+      navMenuToggle.setAttribute('aria-label', isOpen ? 'Close categories' : 'Open categories');
+      navMenuToggle.textContent = isOpen ? '✕' : '☰';
+    });
+
+    window.addEventListener('scroll', () => {
+      if (scrollTicking) return;
+      scrollTicking = true;
+      window.requestAnimationFrame(() => {
+        const currentY = window.scrollY;
+        const delta = currentY - previousScrollY;
+        navbar.classList.remove('menu-open');
+        if (navMenuToggle) {
+          navMenuToggle.setAttribute('aria-expanded', 'false');
+          navMenuToggle.setAttribute('aria-label', 'Open categories');
+          navMenuToggle.textContent = '☰';
+        }
+        if (currentY < 12) {
+          navbar.classList.remove('navbar--hidden');
+        } else if (delta > 3) {
+          navbar.classList.add('navbar--hidden');
+        } else if (delta < -3) {
+          navbar.classList.remove('navbar--hidden');
+        }
+        previousScrollY = currentY;
+        scrollTicking = false;
+      });
+    }, { passive: true });
 
     // Toast helper
     function showToast(msg) {
