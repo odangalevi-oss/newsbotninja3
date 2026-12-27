@@ -1497,3 +1497,85 @@ footer .footer__author { color: var(--text-secondary); }
   .stat-value { font-size: 1.8rem; }
   .td-email { display: none; }
 }
+
+
+/* ── Mobile-first compact navigation and scroll behavior ────────────────── */
+.nav-menu-toggle { display: none; }
+
+@media (max-width: 760px) {
+  .navbar {
+    position: sticky;
+    top: 0;
+    transform: translateY(0);
+    transition: transform 180ms ease, background-color 0.3s ease, box-shadow 0.3s ease;
+    will-change: transform;
+  }
+
+  .navbar.navbar--hidden { transform: translateY(-110%); }
+
+  .navbar__inner {
+    min-height: 58px;
+    padding-block: 8px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+
+  .navbar__logo { font-size: 1.05rem; }
+  .weather-widget, .navbar__search { display: none !important; }
+
+  .nav-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 10px;
+    background: var(--accent-light);
+    color: var(--accent);
+    font-size: 1.2rem;
+    font-weight: 700;
+  }
+
+  .navbar__auth {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: 0.78rem;
+  }
+
+  .navbar__auth .auth-link { padding: 5px 8px; }
+  .navbar__auth .auth-link--register { border-radius: 999px; }
+  .theme-toggle { width: 34px; height: 34px; flex: 0 0 34px; }
+
+  .navbar__categories {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 101;
+    padding: 10px 14px 14px;
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-nav);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .navbar.menu-open .navbar__categories { display: flex; }
+  .category-link { padding: 7px 11px; font-size: 0.78rem; }
+  main { padding-top: 18px; }
+  .news-grid { gap: 16px; }
+  .card__body { padding: 16px; }
+  .card__image, .card__image-placeholder { height: 190px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar { transition: none; }
+}
