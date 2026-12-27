@@ -3,7 +3,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [android-apk-release]
+    branches: [main, android-apk-release]
     paths:
       - 'android-wrapper/**'
       - '.github/workflows/android-apk.yml'
