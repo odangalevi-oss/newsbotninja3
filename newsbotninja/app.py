@@ -688,9 +688,9 @@ def register():
             flash("Username or email already in use.", "error")
             return render_template("register.html")
 
-        # First user ever → admin
-        count    = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        is_admin = 1 if count == 0 else 0
+        # Only the configured site-owner email can receive admin access.
+        # This prevents a random visitor from claiming admin by registering first.
+        is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
 
         pw_hash = generate_password_hash(password)
         conn.execute(
