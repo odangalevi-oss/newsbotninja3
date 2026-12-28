@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "newsbotninja",
+  "main": "worker.py",
+  "compatibility_date": "2026-12-28",
+  "compatibility_flags": ["python_workers"],
+  "assets": {
+    "directory": "./newsbotninja/static",
+    "base_path": "/static"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
