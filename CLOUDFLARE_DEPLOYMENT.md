@@ -22,6 +22,23 @@ Add these under Worker > Settings > Variables and Secrets > Secrets:
 
 Do not commit real values to GitHub or put them in wrangler.jsonc.
 
+## Cloudflare Git connection
+
+- Repository: odangalevi-oss/newsbotninja3
+- Branch to select for this migration: cloudflare-workers-migration
+- Worker name: newsbotninja (must match wrangler.jsonc)
+- Root directory: /
+
+In Workers Builds, use the following commands if uv is not already available in the build environment:
+
+Build command:
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+
+Deploy command:
+    export PATH="$HOME/.local/bin:$PATH" && uv run pywrangler deploy
+
+Do not select main for this migration candidate. Keep the Render deployment untouched.
+
 ## Build/runtime
 
 Cloudflare's Python Worker runtime uses Pyodide. Flask is served using Cloudflare's WSGI adapter. For local testing/deployment with the CLI, run:
@@ -34,6 +51,8 @@ Cloudflare's Python Worker runtime uses Pyodide. Flask is served using Cloudflar
 Cloudflare Workers do not support Python threading, and their in-memory filesystem is not persistent. This migration therefore disables background login digests, SMTP email sending, and push delivery until those features are moved to Worker-compatible HTTP/queue services and persistent VAPID secrets are configured. Registration, login, news browsing, article tracking, comments, newsletter sign-ups, and admin pages remain in the Flask app and use Turso.
 
 The separate Telegram bot in newsbotninja/bot.py is not started by this Worker; it needs its own always-on runtime or a separate migration.
+
+For initial admin access, the app now grants admin rights only to the configured ADMIN_EMAIL address already set in the Flask source. Register that email first after the Worker is live; an unrelated visitor cannot become admin by signing up first.
 
 ## Important
 
