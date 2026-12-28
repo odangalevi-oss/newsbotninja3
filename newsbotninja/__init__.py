@@ -1,0 +1,1 @@
+"""NewsBot Ninja application package."""
