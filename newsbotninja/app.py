@@ -8,6 +8,8 @@ import base64 as _b64
 from datetime import datetime, timedelta
 from functools import wraps
 
+CLOUDFLARE_MODE = os.getenv("NEWSBOT_CLOUDFLARE", "").lower() == "1"
+
 # ── Turso / libsql compatibility layer ───────────────────────────────────────
 # When TURSO_DATABASE_URL + TURSO_AUTH_TOKEN are set, all DB calls go to the
 # cloud.  Otherwise falls back to local SQLite — API is identical either way.
@@ -83,10 +85,10 @@ _TURSO_URL   = os.getenv("TURSO_DATABASE_URL")
 _TURSO_TOKEN = os.getenv("TURSO_AUTH_TOKEN")
 _USE_TURSO   = bool(_TURSO_URL and _TURSO_TOKEN)
 
-if _USE_TURSO:
+if _USE_TURSO and not CLOUDFLARE_MODE:
     try:
         import libsql_experimental as _libsql
-        print(f"[DB] Using Turso cloud database → {_TURSO_URL}")
+        print("[DB] Using configured Turso cloud database")
     except ImportError:
         _USE_TURSO = False
         print("[DB] libsql-experimental not installed — falling back to SQLite")
@@ -138,7 +140,7 @@ def get_vapid_keys():
         print(f"[VAPID] Key generation failed: {exc}")
         return None
 
-VAPID_KEYS = get_vapid_keys()
+VAPID_KEYS = None if CLOUDFLARE_MODE else get_vapid_keys()
 
 # ── Flask-Login ───────────────────────────────────────────────────────────────
 login_manager = LoginManager(app)
@@ -155,6 +157,14 @@ ADMIN_EMAIL  = "odangalevi@gmail.com"
 DB_PATH = os.getenv("DB_PATH", os.path.join(os.path.dirname(__file__), "users.db"))
 
 def get_db():
+    if CLOUDFLARE_MODE:
+        if not (_TURSO_URL and _TURSO_TOKEN):
+            raise RuntimeError("Turso is not configured for this Cloudflare Worker.")
+        try:
+            from .cloudflare_turso import TursoConnection
+        except ImportError:
+            from cloudflare_turso import TursoConnection
+        return _LibsqlConn(TursoConnection(_TURSO_URL, _TURSO_TOKEN))
     if _USE_TURSO:
         return _LibsqlConn(_libsql.connect(_TURSO_URL, auth_token=_TURSO_TOKEN))
     conn = sqlite3.connect(DB_PATH)
@@ -217,7 +227,57 @@ def init_db():
     conn.commit()
     conn.close()
 
-init_db()
+# Render/local development keeps its existing startup behavior. Cloudflare
+# calls init_db() from the Worker after runtime secrets have been loaded.
+if not CLOUDFLARE_MODE:
+    init_db()
+
+
+def configure_cloudflare(env):
+    """Load Worker secrets before each WSGI request; never enable local SQLite."""
+    global _TURSO_URL, _TURSO_TOKEN, _USE_TURSO, NEWS_API_KEY, VAPID_KEYS
+
+    def read_binding(name):
+        try:
+            value = getattr(env, name)
+        except Exception:
+            try:
+                value = env[name]
+            except Exception:
+                value = None
+        if value is None:
+            return None
+        return str(value)
+
+    _TURSO_URL = read_binding("TURSO_DATABASE_URL")
+    _TURSO_TOKEN = read_binding("TURSO_AUTH_TOKEN")
+    NEWS_API_KEY = read_binding("NEWS_API_KEY")
+    session_secret = read_binding("SESSION_SECRET")
+
+    if not _TURSO_URL or not _TURSO_TOKEN:
+        raise RuntimeError("Add TURSO_DATABASE_URL and TURSO_AUTH_TOKEN as Worker secrets.")
+    if not session_secret or len(session_secret) < 32:
+        raise RuntimeError("Add SESSION_SECRET as a random secret of at least 32 characters.")
+
+    _USE_TURSO = True
+    VAPID_KEYS = None  # Persistent VAPID keys are not yet wired to the Worker runtime.
+    app.secret_key = session_secret
+    app.config["SECRET_KEY"] = session_secret
+    app.config["SESSION_COOKIE_SECURE"] = True
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+@app.route("/healthz")
+def healthz():
+    try:
+        conn = get_db()
+        row = conn.execute("SELECT 1 AS ok").fetchone()
+        conn.close()
+        return jsonify({"ok": bool(row and row[0] == 1), "service": "newsbotninja"})
+    except Exception:
+        return jsonify({"ok": False, "service": "newsbotninja", "database": "unavailable"}), 503
+
 
 # ── User class ────────────────────────────────────────────────────────────────
 class User(UserMixin):
@@ -297,6 +357,8 @@ def send_push_notification(subscription_json, title, body, url="/", icon=None):
 # ── Auto login digest (email + push) ─────────────────────────────────────────
 def send_login_digest(user_id, user_email, username):
     """Fire-and-forget: send trending digest email + push on login (max once/day)."""
+    if CLOUDFLARE_MODE:
+        return  # Workers do not support Python background threads or SMTP sockets.
     def _work():
         with app.app_context():
             conn = get_db()
@@ -414,6 +476,8 @@ def _mark_digest_sent(user_id):
 
 # ── Mail helper ───────────────────────────────────────────────────────────────
 def send_admin_notification(new_username, new_email):
+    if CLOUDFLARE_MODE:
+        return  # Use an HTTP email provider before enabling mail on Workers.
     if not app.config.get("MAIL_USERNAME") or not app.config.get("MAIL_PASSWORD"):
         print(f"[MAIL] Credentials not set — skipping notification for {new_email}")
         return
@@ -1122,6 +1186,13 @@ def push_subscribe():
     """, (current_user.id, sub_json))
     conn.commit()
     conn.close()
+
+    if CLOUDFLARE_MODE:
+        return jsonify({
+            "ok": True,
+            "notifications_enabled": False,
+            "message": "Push delivery will be enabled after the Cloudflare push adapter is configured."
+        })
 
     # Send a welcome push if this is a fresh session (flag in Flask session)
     from flask import session
