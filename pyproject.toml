@@ -1,16 +1,18 @@
 [project]
-name = "repl-nix-workspace"
-version = "0.1.0"
-description = "Add your description here"
-requires-python = ">=3.11"
+name = "newsbotninja-cloudflare"
+version = "1.0.0"
+description = "NewsBot Ninja Flask application on Cloudflare Workers"
+requires-python = ">=3.12"
 dependencies = [
     "flask==3.0.3",
-    "flask-login",
-    "flask-mail",
-    "gtts==2.5.3",
-    "gunicorn",
-    "pillow==10.4.0",
-    "python-telegram-bot==21.6",
+    "flask-login==0.6.3",
+    "flask-mail==0.10.0",
     "requests==2.32.3",
-    "werkzeug",
+    "Werkzeug==3.1.8",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
 ]
