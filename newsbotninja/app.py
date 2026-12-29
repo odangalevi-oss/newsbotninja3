@@ -678,41 +678,58 @@ def register():
             flash("Password must be at least 6 characters.", "error")
             return render_template("register.html")
 
-        conn = get_db()
-        existing = conn.execute(
-            "SELECT id FROM users WHERE email = ? OR username = ?", (email, username)
-        ).fetchone()
+        conn = None
+        try:
+            conn = get_db()
+            existing = conn.execute(
+                "SELECT id FROM users WHERE email = ? OR username = ?", (email, username)
+            ).fetchone()
 
-        if existing:
+            if existing:
+                conn.close()
+                flash("Username or email already in use.", "error")
+                return render_template("register.html")
+
+            # Only the configured site-owner email can receive admin access.
+            # This prevents a random visitor from claiming admin by registering first.
+            is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
+            pw_hash = generate_password_hash(password)
+
+            # RETURNING avoids relying on connection-local last_insert_rowid()
+            # across separate HTTP SQL requests in Turso's stateless adapter.
+            inserted = conn.execute(
+                "INSERT INTO users (username, email, password_hash, is_admin) "
+                "VALUES (?, ?, ?, ?) RETURNING id",
+                (username, email, pw_hash, is_admin),
+            ).fetchone()
+            if not inserted:
+                raise RuntimeError("User insert completed without returning an account ID.")
+            user_id = inserted[0]
+            conn.commit()
             conn.close()
-            flash("Username or email already in use.", "error")
-            return render_template("register.html")
+            conn = None
 
-        # Only the configured site-owner email can receive admin access.
-        # This prevents a random visitor from claiming admin by registering first.
-        is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
+            user = User(user_id, username, email, is_admin)
+            login_user(user)
 
-        pw_hash = generate_password_hash(password)
-        conn.execute(
-            "INSERT INTO users (username, email, password_hash, is_admin) VALUES (?, ?, ?, ?)",
-            (username, email, pw_hash, is_admin),
-        )
-        conn.commit()
-        user_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        conn.close()
+            # Background email and digest delivery are disabled on Cloudflare.
+            send_login_digest(user_id, email, username)
+            if not is_admin:
+                send_admin_notification(username, email)
 
-        user = User(user_id, username, email, is_admin)
-        login_user(user)
-
-        # Auto-send trending digest on first login
-        send_login_digest(user_id, email, username)
-
-        # Notify admin (skip if registrant IS admin)
-        if not is_admin:
-            send_admin_notification(username, email)
-
-        flash(f"Welcome, {username}! {'You are the admin.' if is_admin else 'Account created successfully.'}", "success")
-        return redirect(url_for("index"))
+            flash(f"Welcome, {username}! {'You are the admin.' if is_admin else 'Account created successfully.'}", "success")
+            return redirect(url_for("index"))
+        except Exception as exc:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            import traceback
+            print("[REGISTER] Account creation failed: " + repr(exc))
+            traceback.print_exc()
+            flash("Registration could not be completed. Please try again later.", "error")
+            return render_template("register.html"), 500
 
     return render_template("register.html")
 
