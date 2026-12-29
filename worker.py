@@ -4,8 +4,13 @@ import os
 # Set before the Flask app is imported to disable local SQLite/VAPID startup.
 os.environ["NEWSBOT_CLOUDFLARE"] = "1"
 
-from workers import WorkerEntrypoint, Response, wsgi
+from workers import WorkerEntrypoint, Response, asgi
+from asgiref.wsgi import WsgiToAsgi
 from newsbotninja.app import app, configure_cloudflare, init_db
+
+# Flask is WSGI; adapt it to ASGI so async Flask views can await Web Crypto
+# without Flask trying to start a nested event loop through AsyncToSync.
+asgi_app = WsgiToAsgi(app)
 
 _database_initialized = False
 
@@ -26,4 +31,4 @@ class Default(WorkerEntrypoint):
                 headers={"content-type": "text/plain; charset=utf-8"},
             )
 
-        return await wsgi.fetch(app, request, self.env)
+        return await asgi.fetch(asgi_app, request, self.env)
