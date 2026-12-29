@@ -693,7 +693,7 @@ def register():
             # Only the configured site-owner email can receive admin access.
             # This prevents a random visitor from claiming admin by registering first.
             is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
-            pw_hash = generate_password_hash(password)
+            pw_hash = generate_password_hash(password, method="pbkdf2:sha256", salt_length=16)
 
             # RETURNING avoids relying on connection-local last_insert_rowid()
             # across separate HTTP SQL requests in Turso's stateless adapter.
