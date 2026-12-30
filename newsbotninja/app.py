@@ -5,6 +5,7 @@ import requests
 import json as _json
 import threading
 import base64 as _b64
+import hmac as _hmac
 from datetime import datetime, timedelta
 from functools import wraps
 
@@ -693,7 +694,12 @@ def register():
             # Only the configured site-owner email can receive admin access.
             # This prevents a random visitor from claiming admin by registering first.
             is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
-            pw_hash = generate_password_hash(password, method="pbkdf2:sha256", salt_length=16)
+            password_salt = request.form.get("password_salt", "").strip().lower()
+            pw_hash = request.form.get("password_hash", "").strip().lower()
+            if (len(password_salt) != 32 or len(pw_hash) != 64
+                    or any(ch not in "0123456789abcdef" for ch in password_salt + pw_hash)):
+                raise ValueError("Browser password derivation was missing or invalid.")
+            pw_hash = "web_pbkdf2_sha256$310000$" + password_salt + "$" + pw_hash
 
             # RETURNING avoids relying on connection-local last_insert_rowid()
             # across separate HTTP SQL requests in Turso's stateless adapter.
@@ -734,6 +740,22 @@ def register():
     return render_template("register.html")
 
 
+@app.route("/api/auth/salt")
+def auth_password_salt():
+    email = request.args.get("email", "").strip().lower()
+    if not email:
+        return jsonify({"error": "email required"}), 400
+    conn = get_db()
+    row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (email,)).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({"error": "account not found"}), 404
+    parts = row["password_hash"].split("$")
+    if len(parts) != 4 or parts[0] != "web_pbkdf2_sha256" or parts[1] != "310000":
+        return jsonify({"error": "password format unavailable"}), 409
+    return jsonify({"salt": parts[2], "iterations": 310000})
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
@@ -747,7 +769,18 @@ def login():
         row  = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         conn.close()
 
-        if row and check_password_hash(row["password_hash"], password):
+        stored = row["password_hash"] if row else ""
+        parts = stored.split("$") if stored else []
+        valid_password = False
+        if len(parts) == 4 and parts[0] == "web_pbkdf2_sha256" and parts[1] == "310000":
+            submitted_hash = request.form.get("password_hash", "").strip().lower()
+            expected_hash = parts[3]
+            valid_password = (
+                len(submitted_hash) == 64
+                and all(ch in "0123456789abcdef" for ch in submitted_hash)
+                and _hmac.compare_digest(submitted_hash, expected_hash)
+            )
+        if row and valid_password:
             user = User(row["id"], row["username"], row["email"], row["is_admin"])
             login_user(user, remember=True)
             # Auto-send trending digest (email + push) — throttled to once/day
