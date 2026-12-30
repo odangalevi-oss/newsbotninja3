@@ -102,54 +102,7 @@ from flask_login import (
     login_user, logout_user, login_required, current_user
 )
 from flask_mail import Mail, Message
-# Cloudflare Workers' Pyodide build lacks hashlib.pbkdf2_hmac.
-# Use the native Web Crypto PBKDF2 implementation instead.
-from js import crypto, TextEncoder, Uint8Array
-from pyodide.ffi import to_js as _to_js
-
-PASSWORD_HASH_ITERATIONS = 1_000_000
-
-async def _derive_password_hash(password, salt, iterations=PASSWORD_HASH_ITERATIONS):
-    encoder = TextEncoder.new()
-    key = await crypto.subtle.importKey(
-        "raw", encoder.encode(password), _to_js({"name": "PBKDF2"}),
-        False, _to_js(["deriveBits"])
-    )
-    salt_array = Uint8Array.new(len(salt))
-    for index, value in enumerate(salt):
-        salt_array[index] = value
-    bits = await crypto.subtle.deriveBits(
-        _to_js({
-            "name": "PBKDF2", "salt": salt_array,
-            "iterations": int(iterations), "hash": "SHA-256"
-        }),
-        key, 256
-    )
-    return bits.to_bytes().hex()
-
-async def generate_password_hash(password):
-    salt = _secrets.token_bytes(16)
-    digest = await _derive_password_hash(password, salt)
-    salt_text = _b64.urlsafe_b64encode(salt).decode("ascii").rstrip("=")
-    return "cf_pbkdf2_sha256:" + str(PASSWORD_HASH_ITERATIONS) + "$" + salt_text + "$" + digest
-
-async def check_password_hash(encoded, password):
-    try:
-        method, salt_text, expected = encoded.split("$", 2)
-        if method.startswith("cf_pbkdf2_sha256:"):
-            iterations = int(method.split(":", 1)[1])
-            if iterations < 100_000 or iterations > 2_000_000:
-                return False
-            salt = _b64.urlsafe_b64decode(salt_text + "=" * (-len(salt_text) % 4))
-        elif method.startswith("pbkdf2:sha256:"):
-            iterations = int(method.rsplit(":", 1)[1])
-            salt = salt_text.encode("utf-8")
-        else:
-            return False
-        actual = await _derive_password_hash(password, salt, iterations)
-        return _secrets.compare_digest(actual, expected)
-    except Exception:
-        return False
+from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SESSION_SECRET", "dev-secret-change-me")
@@ -708,7 +661,7 @@ def search():
 
 # ── Auth routes ───────────────────────────────────────────────────────────────
 @app.route("/register", methods=["GET", "POST"])
-async def register():
+def register():
     if current_user.is_authenticated:
         return redirect(url_for("index"))
 
@@ -740,7 +693,7 @@ async def register():
             # Only the configured site-owner email can receive admin access.
             # This prevents a random visitor from claiming admin by registering first.
             is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
-            pw_hash = await generate_password_hash(password)
+            pw_hash = generate_password_hash(password, method="pbkdf2:sha256", salt_length=16)
 
             # RETURNING avoids relying on connection-local last_insert_rowid()
             # across separate HTTP SQL requests in Turso's stateless adapter.
@@ -782,7 +735,7 @@ async def register():
 
 
 @app.route("/login", methods=["GET", "POST"])
-async def login():
+def login():
     if current_user.is_authenticated:
         return redirect(url_for("index"))
 
@@ -794,7 +747,7 @@ async def login():
         row  = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         conn.close()
 
-        if row and await check_password_hash(row["password_hash"], password):
+        if row and check_password_hash(row["password_hash"], password):
             user = User(row["id"], row["username"], row["email"], row["is_admin"])
             login_user(user, remember=True)
             # Auto-send trending digest (email + push) — throttled to once/day
