@@ -12,35 +12,52 @@
           <p class="auth-subtitle">Log in to Newsbotninja</p>
         </div>
 
-        <form method="POST" action="/login" class="auth-form">
+        <form method="POST" action="/login" class="auth-form" id="login-form">
           <div class="form-group">
             <label class="form-label" for="email">Email</label>
-            <input
-              class="form-input"
-              type="email"
-              id="email"
-              name="email"
-              placeholder="you@example.com"
-              required
-              autocomplete="email"
-            />
+            <input class="form-input" type="email" id="email" name="email" placeholder="you@example.com" required autocomplete="email" />
           </div>
-
           <div class="form-group">
             <label class="form-label" for="password">Password</label>
-            <input
-              class="form-input"
-              type="password"
-              id="password"
-              name="password"
-              placeholder="••••••••"
-              required
-              autocomplete="current-password"
-            />
+            <input class="form-input" type="password" id="password" placeholder="Your password" required autocomplete="current-password" />
           </div>
-
-          <button type="submit" class="form-btn">Log In →</button>
+          <input type="hidden" name="password_hash" id="password-hash" />
+          <p id="password-error" class="auth-subtitle" role="alert"></p>
+          <button type="submit" class="form-btn" id="login-submit">Log In →</button>
         </form>
+        <script>
+        (() => {
+          const form = document.getElementById("login-form");
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const button = document.getElementById("login-submit");
+            const error = document.getElementById("password-error");
+            const email = document.getElementById("email").value.trim().toLowerCase();
+            const password = document.getElementById("password").value;
+            if (!window.crypto || !window.crypto.subtle) {
+              error.textContent = "Secure password processing is unavailable in this browser.";
+              return;
+            }
+            button.disabled = true;
+            button.textContent = "Verifying…";
+            try {
+              const response = await fetch("/api/auth/salt?email=" + encodeURIComponent(email), {credentials:"same-origin"});
+              if (!response.ok) throw new Error("Account or password format unavailable");
+              const data = await response.json();
+              const salt = Uint8Array.from(data.salt.match(/../g), h => parseInt(h,16));
+              const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+              const bits = await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:data.iterations,hash:"SHA-256"},key,256);
+              document.getElementById("password-hash").value = Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2,"0")).join("");
+              document.getElementById("password").value = "";
+              form.submit();
+            } catch (e) {
+              error.textContent = "Invalid email or password.";
+              button.disabled = false;
+              button.textContent = "Log In →";
+            }
+          });
+        })();
+        </script>
 
         <p class="auth-switch">
           Don't have an account? <a href="/register">Register</a>
