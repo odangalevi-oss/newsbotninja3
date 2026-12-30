@@ -669,14 +669,16 @@ def register():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         email    = request.form.get("email", "").strip().lower()
-        password = request.form.get("password", "")
+        password_salt = request.form.get("password_salt", "").strip().lower()
+        pw_hash = request.form.get("password_hash", "").strip().lower()
 
-        if not username or not email or not password:
-            flash("All fields are required.", "error")
+        if not username or not email or not password_salt or not pw_hash:
+            flash("All fields are required. Please enable JavaScript and try again.", "error")
             return render_template("register.html")
 
-        if len(password) < 6:
-            flash("Password must be at least 6 characters.", "error")
+        if (len(password_salt) != 32 or len(pw_hash) != 64
+                or any(ch not in "0123456789abcdef" for ch in password_salt + pw_hash)):
+            flash("Secure password processing failed. Please try again.", "error")
             return render_template("register.html")
 
         conn = None
@@ -694,11 +696,6 @@ def register():
             # Only the configured site-owner email can receive admin access.
             # This prevents a random visitor from claiming admin by registering first.
             is_admin = 1 if email.lower() == ADMIN_EMAIL.lower() else 0
-            password_salt = request.form.get("password_salt", "").strip().lower()
-            pw_hash = request.form.get("password_hash", "").strip().lower()
-            if (len(password_salt) != 32 or len(pw_hash) != 64
-                    or any(ch not in "0123456789abcdef" for ch in password_salt + pw_hash)):
-                raise ValueError("Browser password derivation was missing or invalid.")
             pw_hash = "web_pbkdf2_sha256$310000$" + password_salt + "$" + pw_hash
 
             # RETURNING avoids relying on connection-local last_insert_rowid()
